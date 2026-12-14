@@ -43,3 +43,8 @@ venv/
 *.p12
 *.pfx
 # Logs
+# PropertySphere deployment secrets and generated backups
+deploy/backups/
+deploy/certs/
+deploy/logs/
+deploy/monitoring/latest-health-report.json

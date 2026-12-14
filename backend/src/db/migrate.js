@@ -1,13 +1,26 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { Pool } = require("pg");
 
 require("dotenv").config({
   path: path.resolve(__dirname, "../../.env")
 });
 
-const pool = require("./pool");
-
 async function migrate() {
+  const connectionString =
+    process.env.MIGRATION_DATABASE_URL ||
+    process.env.DATABASE_URL;
+
+  if (!connectionString) {
+    throw new Error("Migration database connection is missing.");
+  }
+
+  const pool = new Pool({
+    connectionString,
+    max: 2,
+    connectionTimeoutMillis: 10000
+  });
+
   const migrationsDirectory = path.join(__dirname, "migrations");
 
   const files = fs
@@ -26,9 +39,11 @@ async function migrate() {
       await client.query("BEGIN");
 
       try {
-        // The first migration creates schema_migrations itself.
-        // Every subsequent migration is checked against that ledger.
-        if (file !== files[0]) {
+        const ledger = await client.query(
+          "SELECT to_regclass('public.schema_migrations') AS ledger"
+        );
+
+        if (ledger.rows[0].ledger !== null) {
           const applied = await client.query(
             "SELECT 1 FROM schema_migrations WHERE version = $1",
             [file]
@@ -41,13 +56,13 @@ async function migrate() {
           }
         }
 
-        const fullPath = path.join(migrationsDirectory, file);
-        const sql = fs.readFileSync(fullPath, "utf8");
+        const sql = fs.readFileSync(
+          path.join(migrationsDirectory, file),
+          "utf8"
+        );
 
         await client.query(sql);
 
-        // Migration 001 already records itself. ON CONFLICT makes
-        // this safe for both the initial and subsequent migrations.
         await client.query(
           `INSERT INTO schema_migrations(version)
            VALUES ($1)
@@ -65,20 +80,16 @@ async function migrate() {
       }
     }
 
-    console.log(`Migration verification complete: ${files.length} migration files inspected.`);
+    console.log(
+      `Migration verification complete: ${files.length} migration files inspected.`
+    );
   } finally {
     client.release();
     await pool.end();
   }
 }
 
-migrate().catch(async (error) => {
+migrate().catch((error) => {
   console.error("Database migration failed:", error.message);
   process.exitCode = 1;
-
-  try {
-    await pool.end();
-  } catch (_) {
-    // Preserve the original migration error.
-  }
 });

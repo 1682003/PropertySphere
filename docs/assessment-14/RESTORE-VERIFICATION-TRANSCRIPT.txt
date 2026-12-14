@@ -1,0 +1,321 @@
+**********************
+Windows PowerShell transcript start
+Start time: 20261214111617
+Username: LAPTOP-69B38PO1\hp
+RunAs User: LAPTOP-69B38PO1\hp
+Configuration Name:
+Machine: LAPTOP-69B38PO1 (Microsoft Windows NT 10.0.22621.0)
+Host Application: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe
+Process ID: 23456
+PSVersion: 5.1.22621.4249
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.22621.4249
+BuildVersion: 10.0.22621.4249
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is .\docs\assessment-14\RESTORE-VERIFICATION-TRANSCRIPT.txt
+PS E:\PropertySphere> try {
+    Write-Host "`n====================================================" -ForegroundColor Cyan
+    Write-Host " PROPERTYSPHERE - POSTGRESQL RESTORE VERIFICATION" -ForegroundColor Cyan
+    Write-Host "====================================================" -ForegroundColor Cyan
+
+    # STEP 1 - Find and verify backup
+    Write-Host "`n[STEP 1] Finding latest backup..." -ForegroundColor Yellow
+
+    $backup = Get-ChildItem ".\deploy\backups" -Filter "propertiesphere-*.dump" -File |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+
+    if ($null -eq $backup) {
+        throw "No backup file found."
+    }
+
+    Write-Host "Backup: $($backup.Name)"
+    Write-Host "Size: $($backup.Length) bytes"
+
+    if ($backup.Length -le 0) {
+        throw "Backup file is empty."
+    }
+
+    # STEP 2 - Copy backup into container
+    Write-Host "`n[STEP 2] Copying backup into PostgreSQL container..." -ForegroundColor Yellow
+
+    $containerBackup = "/tmp/propertiesphere_a14_restore.dump"
+
+    docker cp $backup.FullName "propertiesphere-postgres:$containerBackup"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker copy failed."
+    }
+
+    # STEP 3 - Validate archive without pipeline
+    Write-Host "`n[STEP 3] Validating PostgreSQL archive..." -ForegroundColor Yellow
+
+    $archiveOutput = docker exec propertiesphere-postgres pg_restore --list $containerBackup
+    $archiveExitCode = $LASTEXITCODE
+
+    if ($archiveExitCode -ne 0) {
+        throw "pg_restore archive validation failed."
+    }
+
+    $archiveOutput | Select-Object -First 25
+
+    Write-Host "Archive validation: PASSED" -ForegroundColor Green
+
+    # STEP 4 - Generate isolated database name
+    Write-Host "`n[STEP 4] Preparing temporary restore database..." -ForegroundColor Yellow
+
+    $timestamp = Get-Date -Format "yyyyMMddHHmmss"
+    $testDatabase = "propertiesphere_restore_$timestamp"
+
+    Write-Host "Temporary database: $testDatabase"
+    Write-Host "Database role: propertiesphere_app"
+
+    # STEP 5 - Create temporary database using actual available role
+    Write-Host "`n[STEP 5] Creating isolated database..." -ForegroundColor Yellow
+
+    docker exec propertiesphere-postgres createdb `
+        -U propertiesphere_app `
+        $testDatabase
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Temporary database creation failed."
+    }
+
+    Write-Host "Temporary database created." -ForegroundColor Green
+
+    $databaseCreated = $true
+
+    # STEP 6 - Restore backup
+    Write-Host "`n[STEP 6] Restoring backup..." -ForegroundColor Yellow
+
+    docker exec propertiesphere-postgres pg_restore `
+        -U propertiesphere_app `
+        -d $testDatabase `
+        --no-owner `
+        --no-privileges `
+        --exit-on-error `
+        $containerBackup
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Database restore failed."
+    }
+
+    Write-Host "Database restore: PASSED" -ForegroundColor Green
+
+    # STEP 7 - Verify restored tables
+    Write-Host "`n[STEP 7] Verifying restored tables..." -ForegroundColor Yellow
+
+    $tableQuery = "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';"
+
+    $tableOutput = docker exec propertiesphere-postgres psql `
+        -U propertiesphere_app `
+        -d $testDatabase `
+        -X `
+        -t `
+        -A `
+        -c $tableQuery
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not inspect restored database tables."
+    }
+
+    $tableCount = [int](($tableOutput | Select-Object -Last 1).Trim())
+
+    Write-Host "Restored public tables: $tableCount"
+
+    if ($tableCount -lt 1) {
+        throw "Restore verification failed: no tables found."
+    }
+
+    # STEP 8 - Verify selected business tables
+    Write-Host "`n[STEP 8] Checking important business tables..." -ForegroundColor Yellow
+
+    $businessQuery = @"
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+AND table_name IN (
+    'properties',
+    'units',
+    'listings',
+    'applications',
+    'leases',
+    'rent_schedules',
+    'payments',
+    'maintenance_requests'
+)
+ORDER BY table_name;
+"@
+
+    $businessTables = docker exec propertiesphere-postgres psql `
+        -U propertiesphere_app `
+        -d $testDatabase `
+        -X `
+        -P pager=off `
+        -c $businessQuery
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Business table verification failed."
+    }
+
+    $businessTables
+
+    # STEP 9 - Cleanup isolated database
+    Write-Host "`n[STEP 9] Cleaning temporary restore database..." -ForegroundColor Yellow
+
+    docker exec propertiesphere-postgres dropdb `
+        -U propertiesphere_app `
+        $testDatabase
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Temporary database cleanup failed. Inspect $testDatabase manually."
+    }
+
+    $databaseCreated = $false
+
+    Write-Host "Temporary database removed." -ForegroundColor Green
+
+    # STEP 10 - Final result
+    Write-Host "`n====================================================" -ForegroundColor Green
+    Write-Host " POSTGRESQL BACKUP RESTORE VERIFICATION PASSED" -ForegroundColor Green
+    Write-Host "====================================================" -ForegroundColor Green
+
+    Write-Host "Backup file: $($backup.Name)"
+    Write-Host "Backup size: $($backup.Length) bytes"
+    Write-Host "Restored tables: $tableCount"
+    Write-Host "Original database: NOT MODIFIED"
+}
+catch {
+    Write-Host "`nRESTORE VERIFICATION FAILED" -ForegroundColor Red
+    Write-Host $_.Exception.Message -ForegroundColor Red
+}
+
+====================================================
+ PROPERTYSPHERE - POSTGRESQL RESTORE VERIFICATION
+====================================================
+
+[STEP 1] Finding latest backup...
+Backup: propertiesphere-20261214-111343.dump
+Size: 69700 bytes
+
+[STEP 2] Copying backup into PostgreSQL container...
+
+
+[STEP 3] Validating PostgreSQL archive...
+;
+; Archive created at 2026-12-14 05:43:43 UTC
+;     dbname: propertiesphere
+;     TOC Entries: 162
+;     Compression: gzip
+;     Dump Version: 1.15-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 16.16
+;     Dumped by pg_dump version: 16.16
+;
+;
+; Selected TOC Entries:
+;
+3; 3079 16433 EXTENSION - btree_gist
+4082; 0 0 COMMENT - EXTENSION btree_gist
+2; 3079 16396 EXTENSION - pgcrypto
+4083; 0 0 COMMENT - EXTENSION pgcrypto
+226; 1259 17237 TABLE public applications propertiesphere_app
+234; 1259 17446 TABLE public audit_events propertiesphere_app
+236; 1259 17516 TABLE public authorization_events propertiesphere_app
+230; 1259 17330 TABLE public deposits propertiesphere_app
+233; 1259 17416 TABLE public documents propertiesphere_app
+224; 1259 17199 TABLE public inquiries propertiesphere_app
+Archive validation: PASSED
+
+[STEP 4] Preparing temporary restore database...
+Temporary database: propertiesphere_restore_20261214111621
+Database role: propertiesphere_app
+
+[STEP 5] Creating isolated database...
+
+Temporary database created.
+
+[STEP 6] Restoring backup...
+
+Database restore: PASSED
+
+[STEP 7] Verifying restored tables...
+Restored public tables: 21
+
+[STEP 8] Checking important business tables...
+      table_name
+----------------------
+ applications
+ leases
+ listings
+ maintenance_requests
+ payments
+ properties
+ rent_schedules
+ units
+(8 rows)
+
+
+[STEP 9] Cleaning temporary restore database...
+
+Temporary database removed.
+
+====================================================
+ POSTGRESQL BACKUP RESTORE VERIFICATION PASSED
+====================================================
+Backup file: propertiesphere-20261214-111343.dump
+Backup size: 69700 bytes
+Restored tables: 21
+Original database: NOT MODIFIED
+PS E:\PropertySphere> finally {
+    if ($databaseCreated) {
+        Write-Host "`nWARNING: Temporary database may remain: $testDatabase" -ForegroundColor Yellow
+        Write-Host "Inspect it before manually removing it."
+    }
+
+    docker exec propertiesphere-postgres rm -f "/tmp/propertiesphere_a14_restore.dump"
+
+    Stop-Transcript
+}
+>> TerminatingError(): "The term 'finally' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again."
+The term 'finally' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+finally : The term 'finally' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+At line:1 char:1
++ finally {
++ ~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (finally:String) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : CommandNotFoundException
+
+PS E:\PropertySphere> Write-Host "`nFull transcript saved to:" -ForegroundColor Cyan
+
+Full transcript saved to:
+PS E:\PropertySphere> Write-Host "docs\assessment-14\RESTORE-VERIFICATION-TRANSCRIPT.txt"
+docs\assessment-14\RESTORE-VERIFICATION-TRANSCRIPT.txt
+PS E:\PropertySphere> Read-Host "`nComplete terminal output share karne ke liye Enter press karo"
+
+PS E:\PropertySphere> $ErrorActionPreference = "Stop"
+PS E:\PropertySphere> Set-Location "E:\PropertySphere"
+PS E:\PropertySphere> Write-Host "`n========== A14 RESTORE CLEANUP AND EVIDENCE ==========" -ForegroundColor Cyan
+
+========== A14 RESTORE CLEANUP AND EVIDENCE ==========
+PS E:\PropertySphere> # STEP 1 - Stop any active transcript
+PS E:\PropertySphere> Write-Host "`n[1] Closing PowerShell transcript..." -ForegroundColor Yellow
+
+[1] Closing PowerShell transcript...
+PS E:\PropertySphere> try {
+    Stop-Transcript
+    Write-Host "Transcript closed." -ForegroundColor Green
+}
+catch {
+    Write-Host "No active transcript found; continuing." -ForegroundColor DarkYellow
+}
+**********************
+Windows PowerShell transcript end
+End time: 20261214111717
+**********************

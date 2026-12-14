@@ -1,0 +1,199 @@
+PROPERTYSPHERE ASSESSMENT 14 - EXECUTION EVIDENCE
+=================================================
+
+Date: 2026-12-14 11:13:48
+Branch: assessment/14-deployment-hardening
+Main baseline: 1f52c5dba5a64570f6f29996166e15b00c298566
+
+Implemented files:
+- deploy/nginx/default.conf
+- deploy/nginx/https.conf.template
+- docker-compose.edge.yml
+- deploy/scripts/backup-postgres.ps1
+- deploy/scripts/verify-postgres-restore.ps1
+- deploy/monitoring/check-health.ps1
+- docs/ASSESSMENT-14.md
+
+Nginx edge proxy:
+HTTP endpoint: http://127.0.0.1:18080
+Health endpoint: http://127.0.0.1:18080/proxy-health
+
+Selected PostgreSQL backup:
+E:\PropertySphere\deploy\backups\propertiesphere-20261214-111343.dump
+
+Backup size:
+69700 bytes
+
+Restore verification exit code:
+0
+
+HTTPS:
+Template created. Not activated.
+No public certificate or public domain has been verified.
+
+Cloud deployment:
+Not performed or claimed.
+
+External backup:
+Not configured or claimed.
+
+Production monitoring:
+Not configured or claimed.
+
+IMPORTANT:
+This evidence records local implementation and execution only.
+POSTGRESQL BACKUP AND RESTORE VERIFICATION
+Date: 2026-12-14
+Backup: propertiesphere-20261214-111343.dump
+Backup size: 69700 bytes
+Archive validation: PASS
+Temporary database restore: PASS
+Restored public tables: 21
+Verified business tables: applications, leases, listings, maintenance_requests, payments, properties, rent_schedules, units
+Temporary database cleanup: PASS
+Original database modified: NO
+Backup archive retained on host: YES
+Restore method: pg_restore --no-owner --no-privileges --exit-on-error
+
+Important security finding:
+The propertiesphere_app PostgreSQL role currently has SUPERUSER, CREATEDB and CREATEROLE privileges.
+This is excessive privilege for a runtime application account and requires remediation before production deployment.
+No role privileges were changed during this restore verification.
+
+
+POSTGRESQL LEAST-PRIVILEGE ROLE SEPARATION
+Date: 2026-12-14
+
+Migration role: propertiesphere_migrator
+Runtime role: propertiesphere_app
+Migration runner: MIGRATION_DATABASE_URL with DATABASE_URL fallback
+Runtime connection: DATABASE_URL
+Migration role credentials: stored in backend/.env; not printed
+Runtime role credentials: existing password retained
+
+Expected runtime privileges:
+- LOGIN
+- CONNECT to application database
+- USAGE on public schema
+- SELECT, INSERT, UPDATE, DELETE on existing tables
+- USAGE, SELECT, UPDATE on existing sequences
+- No SUPERUSER
+- No CREATEDB
+- No CREATEROLE
+- No REPLICATION
+- No BYPASSRLS
+- No TRUNCATE privilege
+
+Migration role owns transferred database objects and is not a superuser.
+
+
+DATABASE LEAST-PRIVILEGE REMEDIATION
+Date: 2026-12-14
+
+This section supersedes the earlier unverified role-separation statement.
+
+Migration role: propertiesphere_migrator
+Runtime role: propertiesphere_app
+Migration connection: MIGRATION_DATABASE_URL
+Runtime connection: DATABASE_URL
+Runtime environment: backend/.env.runtime
+Migration credential excluded from backend runtime container.
+
+The PostgreSQL extension ownership was intentionally not transferred.
+Extension ownership requires separate review and is a documented residual privilege.
+
+
+DATABASE RUNTIME ROLE SEPARATION
+Date: 2026-12-14
+
+PostgreSQL bootstrap account:
+propertiesphere_app (OID 10)
+Retained as the cluster bootstrap administrative account.
+It was not demoted because PostgreSQL rejected ALTER ROLE on this bootstrap identity.
+
+Dedicated migration account:
+propertiesphere_migrator
+Owns the application database and public schema.
+Used by MIGRATION_DATABASE_URL for schema migrations.
+
+Dedicated application runtime account:
+propertiesphere_runtime
+Configured with LOGIN and CONNECTION LIMIT 30.
+Configured without SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS.
+Granted database CONNECT, schema USAGE, table SELECT/INSERT/UPDATE/DELETE,
+and sequence USAGE/SELECT/UPDATE.
+No TRUNCATE, REFERENCES or TRIGGER privileges were intentionally granted.
+
+Backend runtime DATABASE_URL now uses propertiesphere_runtime.
+Docker backend receives backend/.env.runtime.
+Migration credentials remain in backend/.env and are not passed to the backend container.
+
+The PostgreSQL extensions retain their existing ownership.
+The bootstrap account remains privileged and must be protected as an administrative credential.
+
+
+FINAL RUNTIME PERMISSION VERIFICATION
+Date: 2026-12-14
+
+The propertiesphere_runtime role was additionally restricted on
+public.schema_migrations. SELECT remains available; INSERT, UPDATE,
+DELETE, TRUNCATE, REFERENCES and TRIGGER were revoked.
+
+The backend container identity was checked by executing a PostgreSQL
+query from inside the running backend container. The expected runtime
+identity is propertiesphere_runtime.
+
+The runtime role is not a superuser, cannot create databases or roles,
+cannot replicate, and does not bypass row-level security.
+
+The migration credential remains separate from the backend container.
+The complete backend regression suite was rerun after this permission
+change. See the terminal verification output for its actual result.
+
+
+SUPERSEDING DATABASE SECURITY STATUS
+Date: 2026-12-14
+
+This section supersedes any earlier statement in this evidence file
+that implied propertiesphere_app had been demoted or that the original
+application account had become a restricted runtime account.
+
+Verified PostgreSQL role arrangement:
+
+1. propertiesphere_app:
+   OID 10 PostgreSQL bootstrap administrative identity.
+   SUPERUSER and other bootstrap privileges remain enabled.
+   It was not demoted. Protect this credential as an administrative secret.
+
+2. propertiesphere_migrator:
+   Dedicated migration LOGIN role.
+   Owns the propertiesphere database, public schema and 21 application tables.
+   Has no SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS attributes.
+   Used through MIGRATION_DATABASE_URL by the migration runner.
+
+3. propertiesphere_runtime:
+   Dedicated backend runtime LOGIN role.
+   Has no SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS attributes.
+   Has CONNECT, schema USAGE and application table CRUD permissions.
+   Does not have TRUNCATE on application tables.
+   Has SELECT but not INSERT, UPDATE or DELETE on schema_migrations.
+
+Runtime identity was independently queried from inside the running
+propertiesphere-backend container. current_user returned
+propertiesphere_runtime and current_database returned propertiesphere.
+
+MIGRATION_DATABASE_URL is absent from the backend container environment.
+The backend HTTP health endpoint returned 200.
+The backend regression suite passed 114 of 114 tests after the
+migration-ledger permission restriction.
+
+Additional verified limitations:
+- PostgreSQL extensions retain their existing ownership.
+- The bootstrap account remains highly privileged.
+- HTTPS configuration is a template and is not activated.
+- No public cloud deployment, production domain or DNS setup is claimed.
+- External/off-site backup storage and production alerting are not configured.
+- PostgreSQL remains a separately managed container, not a Compose service.
+- The worker health check does not establish successful queue processing.
+- This is a local deployment-hardening verification, not a production
+  security certification.
