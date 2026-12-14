@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  properties,
+  properties as seedProperties,
   filterProperties,
   formatCurrency,
   getPropertyMetrics,
@@ -18,12 +18,12 @@ type View =
   | "Maintenance";
 
 const navigation: { label: View; icon: string }[] = [
-  { label: "Discover", icon: "⌕" },
-  { label: "Owner Portal", icon: "⌂" },
-  { label: "Broker CRM", icon: "◈" },
-  { label: "Tenant Portal", icon: "♙" },
-  { label: "Lease Dashboard", icon: "▤" },
-  { label: "Maintenance", icon: "⚒" },
+  { label: "Discover", icon: "âŒ•" },
+  { label: "Owner Portal", icon: "âŒ‚" },
+  { label: "Broker CRM", icon: "â—ˆ" },
+  { label: "Tenant Portal", icon: "â™™" },
+  { label: "Lease Dashboard", icon: "â–¤" },
+  { label: "Maintenance", icon: "âš’" },
 ];
 
 const maintenanceItems = [
@@ -79,7 +79,7 @@ function PropertyCard({
         </div>
         <div className="p-5">
           <h3 className="text-base font-bold text-slate-900 group-hover:text-indigo-700">{property.title}</h3>
-          <p className="mt-1 text-sm text-slate-500">{property.type} · {property.furnishing}</p>
+          <p className="mt-1 text-sm text-slate-500">{property.type} Â· {property.furnishing}</p>
           <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-sm text-slate-600">
             <span>{property.bedrooms} Beds</span>
             <span>{property.bathrooms} Baths</span>
@@ -134,7 +134,7 @@ function ListingDetails({
           className="relative h-64 bg-cover bg-center"
           style={{ backgroundImage: `url("${property.image}")` }}
         >
-          <button onClick={onClose} className="absolute right-4 top-4 rounded-full bg-white px-3 py-2 text-sm font-bold shadow" aria-label="Close details">✕</button>
+          <button onClick={onClose} className="absolute right-4 top-4 rounded-full bg-white px-3 py-2 text-sm font-bold shadow" aria-label="Close details">âœ•</button>
         </div>
         <div className="p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -163,6 +163,79 @@ function ListingDetails({
 }
 
 export default function Home() {
+  const [properties, setProperties] = useState<Property[]>(seedProperties);
+
+
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadProperties() {
+      try {
+        const response = await fetch("/api/properties", { cache: "no-store" });
+        if (!response.ok) throw new Error("Property API request failed");
+
+        const payload = await response.json();
+        if (!payload.success || !Array.isArray(payload.data)) {
+          throw new Error("Invalid property API response");
+        }
+
+        const mapped: Property[] = payload.data.map((row: Record<string, unknown>) => {
+          const value = (...keys: string[]) => {
+            for (const key of keys) {
+              if (row[key] !== undefined && row[key] !== null) return row[key];
+            }
+            return undefined;
+          };
+
+          const rawStatus = String(value("status", "listingStatus") ?? "available").toLowerCase();
+          const status: Property["status"] =
+            rawStatus.includes("rent") || rawStatus === "occupied" ? "Rented" :
+            rawStatus.includes("review") || rawStatus.includes("pending") ? "Under Review" :
+            "Available";
+
+          const rawType = String(value("type", "propertyType", "property_type") ?? "Apartment");
+          const type: Property["type"] =
+            /villa/i.test(rawType) ? "Villa" :
+            /house/i.test(rawType) ? "Independent House" :
+            /studio/i.test(rawType) ? "Studio" : "Apartment";
+
+          const address = String(value("address", "addressLine", "address_line") ?? "");
+          const city = String(value("city") ?? "Indore");
+
+          return {
+            id: String(value("id") ?? ""),
+            title: String(value("title", "name") ?? "Property listing"),
+            city,
+            locality: String(value("locality", "area", "neighborhood") ?? address),
+            address,
+            type,
+            monthlyRent: Number(value("monthlyRent", "monthly_rent", "askingPrice", "asking_price") ?? 0),
+            bedrooms: Number(value("bedrooms") ?? 0),
+            bathrooms: Number(value("bathrooms") ?? 0),
+            area: Number(value("area", "areaSqft", "area_sqft") ?? 0),
+            status,
+            furnishing: String(value("furnishing", "furnishingStatus") ?? "Not specified"),
+            description: String(value("description") ?? ""),
+            image: String(value("image", "imageUrl", "image_url") ?? "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9"),
+            owner: String(value("owner", "ownerName", "owner_name") ?? "Property owner")
+          };
+        }).filter((property: Property) => property.id);
+
+        if (active) {
+
+
+          if (mapped.length > 0) setProperties(mapped);
+        }
+      } catch {
+          // Retain demonstration data when the API is unavailable.
+      }
+    }
+
+    loadProperties();
+    return () => { active = false; };
+  }, []);
+
   const [view, setView] = useState<View>("Discover");
   const [search, setSearch] = useState("");
   const [city, setCity] = useState("");
@@ -181,7 +254,7 @@ export default function Home() {
         status,
         maxRent: Number(maxRent) || 100000,
       }),
-    [search, city, type, status, maxRent],
+    [properties, search, city, type, status, maxRent],
   );
 
   const metrics = getPropertyMetrics(properties);
@@ -248,7 +321,7 @@ export default function Home() {
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <span className="hidden rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 sm:inline-flex">● Demo system online</span>
+              <span className="hidden rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 sm:inline-flex">â— Demo system online</span>
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">AD</div>
             </div>
             <nav className="flex w-full gap-2 overflow-x-auto pb-1 lg:hidden">
@@ -270,17 +343,17 @@ export default function Home() {
                     <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-indigo-200">PROPERTY DISCOVERY PLATFORM</span>
                     <h2 className="mt-5 text-3xl font-bold leading-tight tracking-tight md:text-4xl">Find a place that feels like <span className="text-indigo-300">home.</span></h2>
                     <p className="mt-3 max-w-lg text-sm leading-6 text-slate-300">Explore residential listings, compare rental options and discover properties across selected Indian cities.</p>
-                    <button onClick={() => document.getElementById("property-search")?.scrollIntoView({ behavior: "smooth" })} className="mt-6 rounded-xl bg-white px-5 py-3 text-sm font-bold text-slate-900 hover:bg-indigo-100">Explore properties →</button>
+                    <button onClick={() => document.getElementById("property-search")?.scrollIntoView({ behavior: "smooth" })} className="mt-6 rounded-xl bg-white px-5 py-3 text-sm font-bold text-slate-900 hover:bg-indigo-100">Explore properties â†’</button>
                   </div>
                   <div className="pointer-events-none absolute -right-16 -top-32 h-96 w-96 rounded-full border-[50px] border-indigo-500/20" />
                   <div className="pointer-events-none absolute -bottom-48 right-36 h-80 w-80 rounded-full bg-indigo-600/20 blur-3xl" />
                 </section>
 
                 <section className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <MetricCard label="Total listings" value={String(metrics.total)} detail="Synthetic property records" icon="⌂" />
-                  <MetricCard label="Available" value={String(metrics.available)} detail="Currently listed as available" icon="✓" />
-                  <MetricCard label="Under review" value={String(metrics.underReview)} detail="Pending review status" icon="◷" />
-                  <MetricCard label="Rented" value={String(metrics.rented)} detail="Marked as rented" icon="▤" />
+                  <MetricCard label="Total listings" value={String(metrics.total)} detail="Synthetic property records" icon="âŒ‚" />
+                  <MetricCard label="Available" value={String(metrics.available)} detail="Currently listed as available" icon="âœ“" />
+                  <MetricCard label="Under review" value={String(metrics.underReview)} detail="Pending review status" icon="â—·" />
+                  <MetricCard label="Rented" value={String(metrics.rented)} detail="Marked as rented" icon="â–¤" />
                 </section>
 
                 <section id="property-search" className="mt-10 scroll-mt-28">
@@ -309,16 +382,16 @@ export default function Home() {
                     </select>
                     <select aria-label="Maximum monthly rent" value={maxRent} onChange={(e) => setMaxRent(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-indigo-500">
                       <option value="100000">Any rent</option>
-                      <option value="15000">Up to ₹15,000</option>
-                      <option value="25000">Up to ₹25,000</option>
-                      <option value="35000">Up to ₹35,000</option>
-                      <option value="50000">Up to ₹50,000</option>
+                      <option value="15000">Up to â‚¹15,000</option>
+                      <option value="25000">Up to â‚¹25,000</option>
+                      <option value="35000">Up to â‚¹35,000</option>
+                      <option value="50000">Up to â‚¹50,000</option>
                     </select>
                   </div>
 
                   <div className="mt-5 flex items-center justify-between">
                     <p className="text-sm text-slate-500"><strong className="text-slate-900">{filtered.length}</strong> properties found</p>
-                    <span className="text-xs text-slate-400">Demo inventory · INR</span>
+                    <span className="text-xs text-slate-400">Demo inventory Â· INR</span>
                   </div>
 
                   {filtered.length > 0 ? (
@@ -344,9 +417,9 @@ export default function Home() {
                   <p className="mt-2 text-sm text-indigo-100">A consolidated view of ownership inventory and listing status.</p>
                 </section>
                 <div className="mt-6 grid gap-4 sm:grid-cols-3">
-                  <MetricCard label="Portfolio properties" value={String(metrics.total)} detail="All demonstration records" icon="⌂" />
-                  <MetricCard label="Available inventory" value={String(metrics.available)} detail="Listings available for rent" icon="✓" />
-                  <MetricCard label="Illustrative monthly rent" value={formatCurrency(totalRent)} detail="Sum of listed monthly rents" icon="₹" />
+                  <MetricCard label="Portfolio properties" value={String(metrics.total)} detail="All demonstration records" icon="âŒ‚" />
+                  <MetricCard label="Available inventory" value={String(metrics.available)} detail="Listings available for rent" icon="âœ“" />
+                  <MetricCard label="Illustrative monthly rent" value={formatCurrency(totalRent)} detail="Sum of listed monthly rents" icon="â‚¹" />
                 </div>
                 <h3 className="mb-4 mt-9 text-xl font-bold">Property portfolio</h3>
                 <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
@@ -364,9 +437,9 @@ export default function Home() {
                 <h2 className="mt-2 text-3xl font-bold text-slate-900">Broker CRM</h2>
                 <p className="mt-2 text-sm text-slate-500">Review listing inventory and sample prospect pipeline.</p>
                 <div className="mt-6 grid gap-4 sm:grid-cols-3">
-                  <MetricCard label="Available listings" value={String(availableProperties.length)} detail="Potential inventory" icon="⌂" />
-                  <MetricCard label="Properties under review" value={String(metrics.underReview)} detail="Pending listing review" icon="◷" />
-                  <MetricCard label="Sample pipeline" value="3" detail="Illustrative inquiry records" icon="♙" />
+                  <MetricCard label="Available listings" value={String(availableProperties.length)} detail="Potential inventory" icon="âŒ‚" />
+                  <MetricCard label="Properties under review" value={String(metrics.underReview)} detail="Pending listing review" icon="â—·" />
+                  <MetricCard label="Sample pipeline" value="3" detail="Illustrative inquiry records" icon="â™™" />
                 </div>
                 <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
                   <h3 className="font-bold text-slate-900">Available listing inventory</h3>
@@ -384,9 +457,9 @@ export default function Home() {
                   <p className="mt-2 text-sm text-slate-300">Explore available homes and review example tenant information.</p>
                 </section>
                 <div className="mt-6 grid gap-4 sm:grid-cols-3">
-                  <MetricCard label="Available homes" value={String(metrics.available)} detail="Browse available properties" icon="⌂" />
-                  <MetricCard label="Rented records" value={String(metrics.rented)} detail="Synthetic rented status" icon="▤" />
-                  <MetricCard label="Maintenance examples" value={String(maintenanceItems.length)} detail="Demonstration service requests" icon="⚒" />
+                  <MetricCard label="Available homes" value={String(metrics.available)} detail="Browse available properties" icon="âŒ‚" />
+                  <MetricCard label="Rented records" value={String(metrics.rented)} detail="Synthetic rented status" icon="â–¤" />
+                  <MetricCard label="Maintenance examples" value={String(maintenanceItems.length)} detail="Demonstration service requests" icon="âš’" />
                 </div>
                 <h3 className="mb-4 mt-8 text-xl font-bold">Homes available to explore</h3>
                 <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{availableProperties.map((p) => <PropertyCard key={p.id} property={p} onSelect={setSelected} />)}</div>
@@ -399,9 +472,9 @@ export default function Home() {
                 <h2 className="mt-2 text-3xl font-bold text-slate-900">Lease Dashboard</h2>
                 <p className="mt-2 text-sm text-slate-500">Illustrative lease and occupancy overview from sample property records.</p>
                 <div className="mt-6 grid gap-4 sm:grid-cols-3">
-                  <MetricCard label="Rented properties" value={String(metrics.rented)} detail="Records marked as rented" icon="▤" />
-                  <MetricCard label="Available properties" value={String(metrics.available)} detail="Not currently marked rented" icon="✓" />
-                  <MetricCard label="Under review" value={String(metrics.underReview)} detail="Not yet confirmed" icon="◷" />
+                  <MetricCard label="Rented properties" value={String(metrics.rented)} detail="Records marked as rented" icon="â–¤" />
+                  <MetricCard label="Available properties" value={String(metrics.available)} detail="Not currently marked rented" icon="âœ“" />
+                  <MetricCard label="Under review" value={String(metrics.underReview)} detail="Not yet confirmed" icon="â—·" />
                 </div>
                 <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
                   <h3 className="font-bold">Lease lifecycle checkpoints</h3>
@@ -419,9 +492,9 @@ export default function Home() {
                 <h2 className="mt-2 text-3xl font-bold text-slate-900">Maintenance management</h2>
                 <p className="mt-2 text-sm text-slate-500">Review example maintenance requests and their current statuses.</p>
                 <div className="mt-6 grid gap-4 sm:grid-cols-3">
-                  <MetricCard label="Total requests" value={String(maintenanceItems.length)} detail="Synthetic service requests" icon="⚒" />
-                  <MetricCard label="Open requests" value={String(maintenanceItems.filter((m) => m.status === "Open").length)} detail="Awaiting action" icon="◷" />
-                  <MetricCard label="Resolved" value={String(maintenanceItems.filter((m) => m.status === "Resolved").length)} detail="Marked resolved" icon="✓" />
+                  <MetricCard label="Total requests" value={String(maintenanceItems.length)} detail="Synthetic service requests" icon="âš’" />
+                  <MetricCard label="Open requests" value={String(maintenanceItems.filter((m) => m.status === "Open").length)} detail="Awaiting action" icon="â—·" />
+                  <MetricCard label="Resolved" value={String(maintenanceItems.filter((m) => m.status === "Resolved").length)} detail="Marked resolved" icon="âœ“" />
                 </div>
                 <div className="mt-8 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                   <table className="w-full text-left text-sm">
@@ -429,13 +502,13 @@ export default function Home() {
                     <tbody>{maintenanceItems.map((m) => <tr key={m.id} className="border-t border-slate-100"><td className="p-4 font-semibold">{m.id}</td><td className="p-4">{m.property}</td><td className="p-4">{m.issue}</td><td className="p-4">{m.priority}</td><td className="p-4"><StatusBadge status={m.status} /></td></tr>)}</tbody>
                   </table>
                 </div>
-                <button onClick={() => showNotice("Maintenance request form requires backend integration. No request was submitted.")} className="mt-5 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700">＋ Create maintenance request</button>
+                <button onClick={() => showNotice("Maintenance request form requires backend integration. No request was submitted.")} className="mt-5 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700">ï¼‹ Create maintenance request</button>
               </>
             )}
 
             <footer className="mt-14 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 py-6 text-xs text-slate-400">
-              <p>© 2026 PropertySphere · Educational demonstration platform</p>
-              <p>Synthetic data · No real transactions</p>
+              <p>Â© 2026 PropertySphere Â· Educational demonstration platform</p>
+              <p>Synthetic data Â· No real transactions</p>
             </footer>
           </div>
         </div>

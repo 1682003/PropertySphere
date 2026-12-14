@@ -10,6 +10,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      BACKEND_API_URL: http://backend:14013
       NEXT_PUBLIC_API_BASE_URL: http://localhost:14013
     ports:
       - "127.0.0.1:13013:3000"
@@ -28,7 +29,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
-
   backend:
     build:
       context: ./backend
@@ -39,6 +39,7 @@ services:
       - ./backend/.env.runtime
     environment:
       NODE_ENV: production
+      PERSISTENCE_MODE: postgres
       HOST: 0.0.0.0
       PORT: 14013
       DATABASE_URL: ${DATABASE_URL_DOCKER:?DATABASE_URL_DOCKER is required}
