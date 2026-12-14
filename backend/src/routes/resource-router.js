@@ -9,6 +9,32 @@ const {
 
 const PUBLIC_READ_RESOURCES = new Set(["properties", "listings"]);
 
+
+function hasActiveLeaseConflict(resource, existing, requestedStatus) {
+  if (requestedStatus !== "Available") return false;
+
+  const leases = store.list("leases") || [];
+  const activeLeases = leases.filter(lease =>
+    String(lease.status || "").toLowerCase() === "active"
+  );
+
+  if (resource === "units") {
+    return activeLeases.some(lease =>
+      String(lease.unitId || lease.unit_id) === String(existing.id)
+    );
+  }
+
+  if (resource === "properties") {
+    const units = store.list("units", { propertyId: existing.id }) || [];
+    const unitIds = new Set(units.map(unit => String(unit.id)));
+
+    return activeLeases.some(lease =>
+      unitIds.has(String(lease.unitId || lease.unit_id))
+    );
+  }
+
+  return false;
+}
 function createResourceRouter(resource) {
   const router = express.Router();
   const schema = schemas[resource];
@@ -163,6 +189,19 @@ function createResourceRouter(resource) {
       return forbidden(res, req, "You cannot update this resource.");
     }
 
+    if (
+      ["units", "properties"].includes(resource) &&
+      hasActiveLeaseConflict(resource, existing, req.body && req.body.status)
+    ) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: "ACTIVE_LEASE_AVAILABILITY_CONFLICT",
+          message: "A resource with an active lease cannot be marked Available."
+        },
+        requestId: req.requestId
+      });
+    }
     const parsed = schema.safeParse({
       ...existing,
       ...req.body
@@ -223,4 +262,4 @@ function createResourceRouter(resource) {
   return router;
 }
 
-module.exports = { createResourceRouter };
+module.exports = { createResourceRouter, hasActiveLeaseConflict };

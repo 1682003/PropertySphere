@@ -1,0 +1,96 @@
+﻿PROPERTYSPHERE — ASSESSMENT 15 VERIFICATION
+===========================================
+
+Incident scenarios:
+1. Incorrect availability
+2. Duplicate application
+3. Rent payment mismatch
+4. Document exposure
+5. Failed lease workflow
+
+Implemented controls:
+- Availability restoration rejected when an active lease exists.
+- Property availability checked against child units.
+- Duplicate inquiry conversion regression test.
+- Rent overpayment and duplicate installment payment regression tests.
+- Same-organization document access restricted to uploader/admin.
+- Cross-organization document access regression test.
+- Failed lease activation state and side-effect regression tests.
+
+Verification results are appended by the assessment execution script.
+
+Limitations:
+- In-memory business stores remain non-durable.
+- Rental lifecycle is not yet a fully PostgreSQL-backed transactional API.
+- Payment provider is simulated and is not reconciled to the database rent ledger.
+- Document adapter is in-memory and does not provide production object storage.
+- No production cloud deployment is claimed.
+
+EXECUTION SUMMARY
+=================
+Execution timestamp: 2026-12-14 11:45:27 +05:30
+A15 incident tests exit code: 1
+Full backend tests exit code: -1
+Database tests exit code: -1
+OpenAPI validation exit code: -1
+
+Interpretation:
+- Exit code 0 means that command completed successfully.
+- Database and OpenAPI outcomes are recorded independently.
+- A15 is not considered fully verified unless incident and full backend
+  suites both return exit code 0.
+
+A15 CORRECTED EXECUTION
+=======================
+Timestamp: 2026-12-14 11:49:38 +05:30
+Syntax checks: 0, 0, 0
+A15 incident test exit: 1
+Full backend test exit: 1
+Database test exit: 0
+OpenAPI validation exit: 0
+
+A15 is considered regression-verified only when syntax checks,
+A15 incident tests and the full backend test suite all return zero.
+Database and documentation outcomes are recorded separately.
+
+FINAL A15 VERIFICATION RUN
+==========================
+Timestamp: 2026-12-14 12:19:32 +05:30
+JavaScript syntax exit: 0
+A15 focused tests exit: 0
+Full backend suite exit: 0
+PostgreSQL integration tests exit: 0
+OpenAPI validation exit: 0
+
+A15 regression verification requires syntax, focused A15 and full
+backend test suites to pass. Database and OpenAPI results are separate.
+
+FINAL CONSOLIDATED VERIFICATION
+Date: 2026-12-14
+Branch: assessment/15-incident-recovery
+
+Final verification commands completed successfully:
+- JavaScript syntax checks for modified backend files.
+- Focused Assessment 15 incident regression tests, including authenticated
+  HTTP PATCH availability conflict verification.
+- Complete backend regression suite.
+- PostgreSQL integration test suite.
+- OpenAPI documentation validation.
+- Frontend lint, Vitest and webpack production build.
+- Frontend and backend production dependency audits.
+- Analytics pytest suite.
+- Geospatial search pytest suite.
+- Docker Compose configuration validation.
+- Git whitespace validation.
+
+The endpoint-level availability test verifies HTTP 409,
+ACTIVE_LEASE_AVAILABILITY_CONFLICT, and unchanged property state.
+
+Scope limitations remain:
+- Generic resource persistence and rental lifecycle engine are in-memory.
+- Payment and document integrations remain simulated/in-memory.
+- PostgreSQL workflow constraints do not make the in-memory lifecycle engine
+  transactional.
+- No public production deployment, activated HTTPS certificate, or live
+  third-party integrations are claimed.
+- Passing tests do not constitute production security certification.
