@@ -2,6 +2,8 @@ const express = require("express");
 const helmet = require("helmet");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
+const swaggerUi = require("swagger-ui-express");
+const openApiDocument = require("../docs/openapi.json");
 
 const store = require("./data/store");
 const { requestContext } = require("./middleware/request-context");
@@ -21,7 +23,7 @@ app.use(cors({
     ? process.env.CORS_ORIGIN.split(",").map(value => value.trim())
     : ["http://localhost:3000", "http://127.0.0.1:3000"],
   methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Request-ID"]
+  allowedHeaders: ["Content-Type", "Authorization", "X-Request-ID", "Idempotency-Key"]
 }));
 
 app.use(express.json({ limit: "1mb" }));
@@ -74,6 +76,14 @@ app.get("/api/v1", (req, res) => {
   });
 });
 
+app.get("/api/docs.json", (req, res) => {
+  res.json(openApiDocument);
+});
+
+app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument, {
+  explorer: true,
+  customSiteTitle: "PropertySphere API Documentation"
+}));
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/integrations", integrationRouter);
 
