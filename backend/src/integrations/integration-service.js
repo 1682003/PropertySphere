@@ -140,7 +140,19 @@ function createObject(req, input) {
 function getObject(req, id) {
     const identity = requireIdentity(req);
     const record = getOrganizationRecord(state.objects, id, identity);
-    return record ? { ...record } : null;
+
+    if (!record) return null;
+
+    // Until document-to-property/lease ACLs are persisted, limit access
+    // to the uploader and organization administrators.
+    if (
+        identity.role !== "administrator" &&
+        String(record.uploadedBy) !== String(identity.userId)
+    ) {
+        return null;
+    }
+
+    return { ...record };
 }
 
 function createEnvelope(req, input) {
