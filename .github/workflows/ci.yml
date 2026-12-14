@@ -109,8 +109,11 @@ jobs:
           NODE_ENV: test
           DATABASE_URL: postgres://postgres:ci-postgres-password@localhost:5432/propertiesphere
           JWT_SECRET: ci-only-test-secret-not-for-production
+          JWT_ACCESS_SECRET: ci-only-test-secret-not-for-production
           JWT_REFRESH_SECRET: ci-only-refresh-secret-not-for-production
           AUTH_BOOTSTRAP_SECRET: ci-only-bootstrap-secret
+          JWT_ISSUER: propertiesphere-api
+          JWT_AUDIENCE: propertiesphere-client
         run: npm test
 
   python-services:
