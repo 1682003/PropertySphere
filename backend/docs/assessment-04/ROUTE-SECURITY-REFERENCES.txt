@@ -1,0 +1,32 @@
+src\app.js:34: app.get("/", (req, res) => {
+src\app.js:43: app.get("/health", (req, res) => {
+src\app.js:53: app.get("/ready", (req, res) => {
+src\app.js:62: app.get("/api/v1", (req, res) => {
+src\routes\resource-router.js:9: router.get("/", (req, res) => {
+src\routes\resource-router.js:37: router.get("/:id", (req, res) => {
+src\routes\resource-router.js:58: router.post("/", (req, res) => {
+src\routes\resource-router.js:85: router.patch("/:id", (req, res) => {
+src\routes\resource-router.js:126: router.delete("/:id", (req, res) => {
+src\schemas\schemas.js:65: tenantName: text,
+tests\database.test.js:25: (organization_id, email, full_name, role)
+tests\database.test.js:28: [orgA, `db-test-${Date.now()}@example.test`, "Test Owner", "owner"]
+tests\database.test.js:31: const ownerId = userResult.rows[0].id;
+tests\database.test.js:36: (organization_id, title, property_type, address_line, city)
+tests\database.test.js:46: (organization_id, property_id, unit_number, bedrooms)
+tests\database.test.js:54: // Verify a valid organization-scoped ownership relationship.
+tests\database.test.js:56: `INSERT INTO property_owners
+tests\database.test.js:57: (organization_id, property_id, owner_user_id, ownership_percentage)
+tests\database.test.js:59: [orgA, propertyId, ownerId]
+tests\database.test.js:62: // Verify cross-organization ownership is rejected.
+tests\database.test.js:69: `INSERT INTO property_owners
+tests\database.test.js:70: (organization_id, property_id, owner_user_id, ownership_percentage)
+tests\database.test.js:72: [orgB, propertyId, ownerId]
+tests\database.test.js:79: assert.equal(crossOrgRejected, true, "Cross-organization ownership must be rejected");
+tests\database.test.js:84: (organization_id, unit_id, start_date, end_date,
+tests\database.test.js:99: (organization_id, unit_id, start_date, end_date,
+tests\database.test.js:120: (organization_id, unit_id, start_date, end_date,
+tests\database.test.js:130: WHERE organization_id = $1 AND unit_id = $2`,
+tests\database.test.js:144: (organization_id, unit_id, start_date, end_date,
+tests\database.test.js:162: console.log("Verified: organization-scoped ownership");
+tests\database.test.js:163: console.log("Verified: cross-organization ownership rejected");
+tests\database.test.js:191: "property_owners",

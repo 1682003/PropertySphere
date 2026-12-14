@@ -1,0 +1,148 @@
+      table_name      |     column_name      |        data_type         | is_nullable
+----------------------+----------------------+--------------------------+-------------
+ applications         | id                   | uuid                     | NO
+ applications         | organization_id      | uuid                     | NO
+ applications         | listing_id           | uuid                     | NO
+ applications         | applicant_user_id    | uuid                     | YES
+ applications         | applicant_name       | character varying        | NO
+ applications         | status               | character varying        | NO
+ applications         | submitted_at         | timestamp with time zone | NO
+ applications         | reviewed_at          | timestamp with time zone | YES
+ audit_events         | id                   | uuid                     | NO
+ audit_events         | organization_id      | uuid                     | NO
+ audit_events         | actor_user_id        | uuid                     | YES
+ audit_events         | event_type           | character varying        | NO
+ audit_events         | resource_type        | character varying        | NO
+ audit_events         | resource_id          | uuid                     | YES
+ audit_events         | metadata             | jsonb                    | NO
+ audit_events         | created_at           | timestamp with time zone | NO
+ deposits             | id                   | uuid                     | NO
+ deposits             | organization_id      | uuid                     | NO
+ deposits             | lease_id             | uuid                     | NO
+ deposits             | amount               | numeric                  | NO
+ deposits             | status               | character varying        | NO
+ deposits             | received_at          | timestamp with time zone | YES
+ deposits             | refunded_at          | timestamp with time zone | YES
+ documents            | id                   | uuid                     | NO
+ documents            | organization_id      | uuid                     | NO
+ documents            | property_id          | uuid                     | YES
+ documents            | lease_id             | uuid                     | YES
+ documents            | uploaded_by          | uuid                     | YES
+ documents            | document_type        | character varying        | NO
+ documents            | storage_key          | text                     | NO
+ documents            | visibility           | character varying        | NO
+ documents            | created_at           | timestamp with time zone | NO
+ inquiries            | id                   | uuid                     | NO
+ inquiries            | organization_id      | uuid                     | NO
+ inquiries            | listing_id           | uuid                     | NO
+ inquiries            | prospect_name        | character varying        | NO
+ inquiries            | prospect_email       | character varying        | YES
+ inquiries            | message              | text                     | YES
+ inquiries            | status               | character varying        | NO
+ inquiries            | created_at           | timestamp with time zone | NO
+ lease_occupants      | id                   | uuid                     | NO
+ lease_occupants      | organization_id      | uuid                     | NO
+ lease_occupants      | lease_id             | uuid                     | NO
+ lease_occupants      | occupant_name        | character varying        | NO
+ lease_occupants      | occupant_email       | character varying        | YES
+ lease_occupants      | is_primary           | boolean                  | NO
+ lease_occupants      | created_at           | timestamp with time zone | NO
+ leases               | id                   | uuid                     | NO
+ leases               | organization_id      | uuid                     | NO
+ leases               | unit_id              | uuid                     | NO
+ leases               | application_id       | uuid                     | YES
+ leases               | start_date           | date                     | NO
+ leases               | end_date             | date                     | NO
+ leases               | monthly_rent         | numeric                  | NO
+ leases               | security_deposit     | numeric                  | NO
+ leases               | status               | character varying        | NO
+ leases               | created_at           | timestamp with time zone | NO
+ listings             | id                   | uuid                     | NO
+ listings             | organization_id      | uuid                     | NO
+ listings             | property_id          | uuid                     | NO
+ listings             | unit_id              | uuid                     | YES
+ listings             | listing_type         | character varying        | NO
+ listings             | asking_price         | numeric                  | NO
+ listings             | status               | character varying        | NO
+ listings             | published_at         | timestamp with time zone | YES
+ listings             | created_at           | timestamp with time zone | NO
+ maintenance_requests | id                   | uuid                     | NO
+ maintenance_requests | organization_id      | uuid                     | NO
+ maintenance_requests | property_id          | uuid                     | NO
+ maintenance_requests | unit_id              | uuid                     | YES
+ maintenance_requests | reported_by          | uuid                     | YES
+ maintenance_requests | title                | character varying        | NO
+ maintenance_requests | description          | text                     | YES
+ maintenance_requests | priority             | character varying        | NO
+ maintenance_requests | status               | character varying        | NO
+ maintenance_requests | assigned_to          | uuid                     | YES
+ maintenance_requests | created_at           | timestamp with time zone | NO
+ maintenance_requests | updated_at           | timestamp with time zone | NO
+ organizations        | id                   | uuid                     | NO
+ organizations        | name                 | character varying        | NO
+ organizations        | created_at           | timestamp with time zone | NO
+ payments             | id                   | uuid                     | NO
+ payments             | organization_id      | uuid                     | NO
+ payments             | lease_id             | uuid                     | NO
+ payments             | rent_schedule_id     | uuid                     | YES
+ payments             | deposit_id           | uuid                     | YES
+ payments             | amount               | numeric                  | NO
+ payments             | currency             | character                | NO
+ payments             | payment_method       | character varying        | YES
+ payments             | external_reference   | character varying        | YES
+ payments             | status               | character varying        | NO
+ payments             | paid_at              | timestamp with time zone | YES
+ payments             | created_at           | timestamp with time zone | NO
+ properties           | id                   | uuid                     | NO
+ properties           | organization_id      | uuid                     | NO
+ properties           | title                | character varying        | NO
+ properties           | description          | text                     | YES
+ properties           | property_type        | character varying        | NO
+ properties           | address_line         | text                     | NO
+ properties           | city                 | character varying        | NO
+ properties           | state                | character varying        | YES
+ properties           | postal_code          | character varying        | YES
+ properties           | country              | character varying        | NO
+ properties           | latitude             | numeric                  | YES
+ properties           | longitude            | numeric                  | YES
+ properties           | status               | character varying        | NO
+ properties           | created_at           | timestamp with time zone | NO
+ property_owners      | id                   | uuid                     | NO
+ property_owners      | organization_id      | uuid                     | NO
+ property_owners      | property_id          | uuid                     | NO
+ property_owners      | owner_user_id        | uuid                     | NO
+ property_owners      | ownership_percentage | numeric                  | NO
+ property_owners      | created_at           | timestamp with time zone | NO
+ rent_schedules       | id                   | uuid                     | NO
+ rent_schedules       | organization_id      | uuid                     | NO
+ rent_schedules       | lease_id             | uuid                     | NO
+ rent_schedules       | due_date             | date                     | NO
+ rent_schedules       | amount_due           | numeric                  | NO
+ rent_schedules       | amount_paid          | numeric                  | NO
+ rent_schedules       | status               | character varying        | NO
+ rent_schedules       | created_at           | timestamp with time zone | NO
+ schema_migrations    | version              | character varying        | NO
+ schema_migrations    | applied_at           | timestamp with time zone | NO
+ units                | id                   | uuid                     | NO
+ units                | organization_id      | uuid                     | NO
+ units                | property_id          | uuid                     | NO
+ units                | unit_number          | character varying        | NO
+ units                | bedrooms             | integer                  | NO
+ units                | bathrooms            | numeric                  | NO
+ units                | area_sqft            | numeric                  | YES
+ units                | status               | character varying        | NO
+ units                | created_at           | timestamp with time zone | NO
+ users                | id                   | uuid                     | NO
+ users                | organization_id      | uuid                     | NO
+ users                | email                | character varying        | NO
+ users                | full_name            | character varying        | NO
+ users                | role                 | character varying        | NO
+ users                | created_at           | timestamp with time zone | NO
+ visits               | id                   | uuid                     | NO
+ visits               | organization_id      | uuid                     | NO
+ visits               | listing_id           | uuid                     | NO
+ visits               | prospect_name        | character varying        | NO
+ visits               | scheduled_at         | timestamp with time zone | NO
+ visits               | status               | character varying        | NO
+ visits               | created_at           | timestamp with time zone | NO
+(145 rows)

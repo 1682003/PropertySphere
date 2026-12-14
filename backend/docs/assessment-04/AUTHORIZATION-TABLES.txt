@@ -1,0 +1,83 @@
+   table_name    |     column_name      |        data_type
+-----------------+----------------------+--------------------------
+ applications    | id                   | uuid
+ applications    | organization_id      | uuid
+ applications    | listing_id           | uuid
+ applications    | applicant_user_id    | uuid
+ applications    | applicant_name       | character varying
+ applications    | status               | character varying
+ applications    | submitted_at         | timestamp with time zone
+ applications    | reviewed_at          | timestamp with time zone
+ audit_events    | id                   | uuid
+ audit_events    | organization_id      | uuid
+ audit_events    | actor_user_id        | uuid
+ audit_events    | event_type           | character varying
+ audit_events    | resource_type        | character varying
+ audit_events    | resource_id          | uuid
+ audit_events    | metadata             | jsonb
+ audit_events    | created_at           | timestamp with time zone
+ documents       | id                   | uuid
+ documents       | organization_id      | uuid
+ documents       | property_id          | uuid
+ documents       | lease_id             | uuid
+ documents       | uploaded_by          | uuid
+ documents       | document_type        | character varying
+ documents       | storage_key          | text
+ documents       | visibility           | character varying
+ documents       | created_at           | timestamp with time zone
+ lease_occupants | id                   | uuid
+ lease_occupants | organization_id      | uuid
+ lease_occupants | lease_id             | uuid
+ lease_occupants | occupant_name        | character varying
+ lease_occupants | occupant_email       | character varying
+ lease_occupants | is_primary           | boolean
+ lease_occupants | created_at           | timestamp with time zone
+ leases          | id                   | uuid
+ leases          | organization_id      | uuid
+ leases          | unit_id              | uuid
+ leases          | application_id       | uuid
+ leases          | start_date           | date
+ leases          | end_date             | date
+ leases          | monthly_rent         | numeric
+ leases          | security_deposit     | numeric
+ leases          | status               | character varying
+ leases          | created_at           | timestamp with time zone
+ organizations   | id                   | uuid
+ organizations   | name                 | character varying
+ organizations   | created_at           | timestamp with time zone
+ properties      | id                   | uuid
+ properties      | organization_id      | uuid
+ properties      | title                | character varying
+ properties      | description          | text
+ properties      | property_type        | character varying
+ properties      | address_line         | text
+ properties      | city                 | character varying
+ properties      | state                | character varying
+ properties      | postal_code          | character varying
+ properties      | country              | character varying
+ properties      | latitude             | numeric
+ properties      | longitude            | numeric
+ properties      | status               | character varying
+ properties      | created_at           | timestamp with time zone
+ property_owners | id                   | uuid
+ property_owners | organization_id      | uuid
+ property_owners | property_id          | uuid
+ property_owners | owner_user_id        | uuid
+ property_owners | ownership_percentage | numeric
+ property_owners | created_at           | timestamp with time zone
+ units           | id                   | uuid
+ units           | organization_id      | uuid
+ units           | property_id          | uuid
+ units           | unit_number          | character varying
+ units           | bedrooms             | integer
+ units           | bathrooms            | numeric
+ units           | area_sqft            | numeric
+ units           | status               | character varying
+ units           | created_at           | timestamp with time zone
+ users           | id                   | uuid
+ users           | organization_id      | uuid
+ users           | email                | character varying
+ users           | full_name            | character varying
+ users           | role                 | character varying
+ users           | created_at           | timestamp with time zone
+(80 rows)

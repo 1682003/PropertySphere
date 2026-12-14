@@ -1,0 +1,167 @@
+name: propertiesphere
+
+services:
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: propertiesphere-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:14013
+    ports:
+      - "127.0.0.1:13013:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - propertiesphere-network
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: propertiesphere-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 14013
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?DATABASE_URL_DOCKER is required}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CORS_ORIGIN: http://localhost:13013,http://127.0.0.1:13013
+    ports:
+      - "127.0.0.1:14013:14013"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - propertiesphere-network
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:14013/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+
+  analytics:
+    build:
+      context: ./analytics-service
+      dockerfile: Dockerfile
+    container_name: propertiesphere-analytics
+    restart: unless-stopped
+    expose:
+      - "8000"
+    networks:
+      - propertiesphere-network
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  search:
+    build:
+      context: ./search-service
+      dockerfile: Dockerfile
+    container_name: propertiesphere-search
+    restart: unless-stopped
+    expose:
+      - "8000"
+    networks:
+      - propertiesphere-network
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: propertiesphere-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 192mb
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - "127.0.0.1:16313:6379"
+    volumes:
+      - propertiesphere_redis_data:/data
+    networks:
+      - propertiesphere-network
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: propertiesphere-worker
+    restart: unless-stopped
+    command:
+      - node
+      - src/worker.js
+    environment:
+      NODE_ENV: production
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - propertiesphere-network
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "process.exit(0)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  propertiesphere_redis_data:
+    name: propertiesphere_redis_data
+
+networks:
+  propertiesphere-network:
+    external: true
