@@ -1,0 +1,46 @@
+PROPERTYSPHERE - ASSESSMENT 12 VERIFICATION
+============================================
+
+Branch:
+assessment/12-property-workflow-testing
+
+Database migration:
+003_workflow_tenant_integrity.sql
+
+Migration history:
+001_initial_property_schema.sql
+002_auth_authorization.sql
+003_workflow_tenant_integrity.sql
+
+Tenant integrity constraints:
+1. applications_organization_listing_fk
+2. leases_organization_application_fk
+3. rent_schedules_organization_lease_fk
+4. deposits_organization_lease_fk
+5. payments_organization_lease_fk
+6. payments_organization_lease_schedule_fk
+7. payments_organization_lease_deposit_fk
+
+Observed test results:
+- Workflow unit regression: 25 passed
+- PostgreSQL workflow regression: 7 passed
+- Existing PostgreSQL integration: 4 passed
+- Combined PostgreSQL integration: 11 passed
+- Complete backend regression: 95 passed
+- Backend failures: 0
+- PostgreSQL failures: 0
+
+Commands:
+npm run db:migrate
+npm run test:db
+npm test
+
+Limitations:
+- Lifecycle engine still uses in-memory state.
+- Generic resource APIs still use in-memory persistence.
+- Complete authenticated HTTP-to-PostgreSQL lifecycle orchestration
+  remains future integration work.
+- Payment testing uses synthetic data only.
+
+No production payment provider or legally binding e-signature
+integration is claimed by this assessment.
