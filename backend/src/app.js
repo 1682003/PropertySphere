@@ -1,4 +1,5 @@
-const express = require("express");
+﻿const express = require("express");
+const pool = require("./db/pool");
 const helmet = require("helmet");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
@@ -9,8 +10,10 @@ const store = require("./data/store");
 const { requestContext } = require("./middleware/request-context");
 const { notFound, errorHandler } = require("./middleware/errors");
 const { createResourceRouter } = require("./routes/resource-router");
+const { createPostgresResourceRouter } = require("./routes/postgres-resource-router");
 const authRouter = require("./routes/auth-router");
 const integrationRouter = require("./routes/integration-router");
+const lifecycleRouter = require("./routes/lifecycle-router");
 
 const app = express();
 
@@ -54,13 +57,31 @@ app.get("/health", (req, res) => {
   });
 });
 
-app.get("/ready", (req, res) => {
-  res.json({
-    success: true,
-    status: "ready",
-    persistence: "in-memory",
-    requestId: req.requestId
-  });
+app.get("/ready", async (req, res) => {
+  try {
+    await pool.query("SELECT 1");
+
+    return res.status(200).json({
+      success: true,
+      status: "ready",
+      persistence: process.env.PERSISTENCE_MODE === "postgres" ? "postgres" : "in-memory",
+      database: "connected",
+      requestId: req.requestId
+    });
+  } catch (error) {
+    console.error("Readiness database check failed:", {
+      requestId: req.requestId,
+      message: error.message
+    });
+
+    return res.status(503).json({
+      success: false,
+      status: "not_ready",
+      persistence: process.env.PERSISTENCE_MODE === "postgres" ? "postgres" : "in-memory",
+      database: "unavailable",
+      requestId: req.requestId
+    });
+  }
 });
 
 app.get("/api/v1", (req, res) => {
@@ -86,9 +107,13 @@ app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument, {
 }));
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/integrations", integrationRouter);
+app.use("/api/v1/lifecycle", lifecycleRouter);
 
 for (const resource of store.resourceNames) {
-  app.use(`/api/v1/${resource}`, createResourceRouter(resource));
+  const router = process.env.PERSISTENCE_MODE === "postgres"
+    ? createPostgresResourceRouter(resource)
+    : createResourceRouter(resource);
+  app.use(`/api/v1/${resource}`, router);
 }
 
 app.use(notFound);
