@@ -197,4 +197,3 @@ Additional verified limitations:
 - The worker health check does not establish successful queue processing.
 - This is a local deployment-hardening verification, not a production
   security certification.
-

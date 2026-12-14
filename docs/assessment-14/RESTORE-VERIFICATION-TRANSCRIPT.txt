@@ -1,9 +1,9 @@
-﻿**********************
+**********************
 Windows PowerShell transcript start
 Start time: 20261214111617
 Username: LAPTOP-69B38PO1\hp
 RunAs User: LAPTOP-69B38PO1\hp
-Configuration Name: 
+Configuration Name:
 Machine: LAPTOP-69B38PO1 (Microsoft Windows NT 10.0.22621.0)
 Host Application: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe
 Process ID: 23456
