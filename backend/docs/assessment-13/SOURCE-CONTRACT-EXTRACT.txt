@@ -1,0 +1,1489 @@
+PROPERTYSPHERE - ASSESSMENT 13 CORRECTED SOURCE CONTRACT
+Generated: 2026-12-14 10:33:59
+Branch: assessment/13-property-api-documentation
+Commit: a85776c0b3604fcc8eac276719844685bfee3068
+
+
+==========================================================================================
+SOURCE FILE: .\src\app.js
+==========================================================================================
+const express = require("express");
+const helmet = require("helmet");
+const cors = require("cors");
+const rateLimit = require("express-rate-limit");
+
+const store = require("./data/store");
+const { requestContext } = require("./middleware/request-context");
+const { notFound, errorHandler } = require("./middleware/errors");
+const { createResourceRouter } = require("./routes/resource-router");
+const authRouter = require("./routes/auth-router");
+const integrationRouter = require("./routes/integration-router");
+
+const app = express();
+
+app.disable("x-powered-by");
+app.use(requestContext);
+app.use(helmet());
+
+app.use(cors({
+  origin: process.env.CORS_ORIGIN
+    ? process.env.CORS_ORIGIN.split(",").map(value => value.trim())
+    : ["http://localhost:3000", "http://127.0.0.1:3000"],
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Request-ID"]
+}));
+
+app.use(express.json({ limit: "1mb" }));
+
+app.use("/api/", rateLimit({
+  windowMs: 60000,
+  limit: 120,
+  standardHeaders: "draft-7",
+  legacyHeaders: false
+}));
+
+app.get("/", (req, res) => {
+  res.json({
+    success: true,
+    service: "PropertySphere Backend API",
+    version: "1.0.0",
+    requestId: req.requestId
+  });
+});
+
+app.get("/health", (req, res) => {
+  res.json({
+    success: true,
+    status: "healthy",
+    service: "propertysphere-backend",
+    timestamp: new Date().toISOString(),
+    requestId: req.requestId
+  });
+});
+
+app.get("/ready", (req, res) => {
+  res.json({
+    success: true,
+    status: "ready",
+    persistence: "in-memory",
+    requestId: req.requestId
+  });
+});
+
+app.get("/api/v1", (req, res) => {
+  res.json({
+    success: true,
+    name: "PropertySphere API",
+    version: "v1",
+    resources: store.resourceNames.map(name => ({
+      name,
+      endpoint: `/api/v1/${name}`
+    })),
+    requestId: req.requestId
+  });
+});
+
+app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/integrations", integrationRouter);
+
+for (const resource of store.resourceNames) {
+  app.use(`/api/v1/${resource}`, createResourceRouter(resource));
+}
+
+app.use(notFound);
+app.use(errorHandler);
+
+module.exports = { app };
+
+==========================================================================================
+SOURCE FILE: .\src\routes\auth-router.js
+==========================================================================================
+const express = require("express");
+const rateLimit = require("express-rate-limit");
+const {
+  bootstrapOrganization,
+  login,
+  logout,
+  rotateRefreshToken
+} = require("../auth/auth-service");
+const { authenticate } = require("../middleware/authorization");
+const pool = require("../db/pool");
+
+const router = express.Router();
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false
+});
+
+function context(req) {
+  return {
+    requestId: req.requestId,
+    ip: req.ip
+  };
+}
+
+function safeError(res, req, error) {
+  const status = error.status || 500;
+  res.status(status).json({
+    success: false,
+    error: {
+      code: error.code || "AUTHENTICATION_ERROR",
+      message: status >= 500 ? "Authentication service error." : error.message
+    },
+    requestId: req.requestId
+  });
+}
+
+router.post("/bootstrap", authLimiter, async (req, res) => {
+  try {
+    const supplied = req.headers["x-bootstrap-secret"];
+    const expected = process.env.PROPERTYSPHERE_BOOTSTRAP_SECRET;
+
+    if (!expected || !supplied || supplied !== expected) {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BOOTSTRAP_FORBIDDEN", message: "Invalid bootstrap authorization." },
+        requestId: req.requestId
+      });
+    }
+
+    const existing = await pool.query("SELECT COUNT(*)::int AS count FROM users");
+    if (existing.rows[0].count > 0) {
+      return res.status(409).json({
+        success: false,
+        error: { code: "BOOTSTRAP_ALREADY_USED", message: "Initial bootstrap has already been used." },
+        requestId: req.requestId
+      });
+    }
+
+    const result = await bootstrapOrganization(req.body, context(req));
+
+    res.status(201).json({
+      success: true,
+      data: result,
+      message: "Initial administrator created. Use the login endpoint to obtain tokens.",
+      requestId: req.requestId
+    });
+  } catch (error) {
+    safeError(res, req, error);
+  }
+});
+
+router.post("/login", authLimiter, async (req, res) => {
+  try {
+    const result = await login(req.body.email, req.body.password, context(req));
+    res.json({
+      success: true,
+      data: result,
+      requestId: req.requestId
+    });
+  } catch (error) {
+    safeError(res, req, error);
+  }
+});
+
+router.post("/refresh", authLimiter, async (req, res) => {
+  try {
+    const result = await rotateRefreshToken(req.body.refreshToken, context(req));
+    res.json({
+      success: true,
+      data: result,
+      requestId: req.requestId
+    });
+  } catch (error) {
+    safeError(res, req, error);
+  }
+});
+
+router.post("/logout", async (req, res) => {
+  try {
+    await logout(req.body.refreshToken, context(req));
+    res.json({
+      success: true,
+      message: "Refresh token revoked.",
+      requestId: req.requestId
+    });
+  } catch (error) {
+    safeError(res, req, error);
+  }
+});
+
+router.get("/me", authenticate, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, organization_id, email, full_name, role, created_at
+       FROM users WHERE id = $1 AND organization_id = $2`,
+      [req.auth.userId, req.auth.organizationId]
+    );
+
+    if (!result.rowCount) {
+      return res.status(401).json({
+        success: false,
+        error: { code: "USER_NOT_FOUND", message: "Authenticated user no longer exists." },
+        requestId: req.requestId
+      });
+    }
+
+    const user = result.rows[0];
+
+    res.json({
+      success: true,
+      data: {
+        id: user.id,
+        organizationId: user.organization_id,
+        email: user.email,
+        fullName: user.full_name,
+        role: user.role,
+        createdAt: user.created_at
+      },
+      requestId: req.requestId
+    });
+  } catch (error) {
+    safeError(res, req, error);
+  }
+});
+
+module.exports = router;
+
+==========================================================================================
+SOURCE FILE: .\src\routes\integration-router.js
+==========================================================================================
+const express = require("express");
+const jwt = require("jsonwebtoken");
+const service = require("../integrations/integration-service");
+
+const router = express.Router();
+
+function authenticate(req, res, next) {
+    try {
+        const header = req.headers.authorization || "";
+        const match = header.match(/^Bearer\s+(.+)$/i);
+
+        if (!match) {
+            return res.status(401).json({
+                error: "Authentication required.",
+                requestId: req.requestId
+            });
+        }
+
+        const secret = process.env.JWT_ACCESS_SECRET;
+
+        if (!secret) {
+            return res.status(503).json({
+                error: "Authentication is not configured."
+            });
+        }
+
+        const payload = jwt.verify(match[1], secret, {
+            algorithms: ["HS256"],
+            issuer: process.env.JWT_ISSUER || "propertiesphere-api",
+            audience: process.env.JWT_AUDIENCE || "propertiesphere-client"
+        });
+
+        const userId = payload.sub || payload.userId;
+        const organizationId = payload.organizationId || payload.organization_id;
+        const role = payload.role;
+
+        if (!userId || !organizationId || !role) {
+            return res.status(401).json({
+                error: "Access token does not contain required identity claims."
+            });
+        }
+
+        req.auth = {
+            userId,
+            organizationId,
+            role,
+            email: payload.email
+        };
+
+        return next();
+    } catch (error) {
+        return res.status(401).json({
+            error: "Invalid or expired access token."
+        });
+    }
+}
+
+function handle(handler) {
+    return (req, res) => {
+        try {
+            const result = handler(req);
+
+            if (result === null) {
+                return res.status(404).json({
+                    error: "Integration resource not found.",
+                    requestId: req.requestId
+                });
+            }
+
+            return res.status(200).json({
+                data: result,
+                requestId: req.requestId
+            });
+        } catch (error) {
+            const status = Number.isInteger(error.status) ? error.status : 500;
+
+            return res.status(status).json({
+                error: status === 500 ? "Integration operation failed." : error.message,
+                requestId: req.requestId
+            });
+        }
+    };
+}
+
+router.use(authenticate);
+
+router.get("/maps/geocode", handle((req) => {
+    return service.geocode(req.query.q);
+}));
+
+router.post("/storage/objects", handle((req) => {
+    return service.createObject(req, req.body || {});
+}));
+
+router.get("/storage/objects/:id", handle((req) => {
+    return service.getObject(req, req.params.id);
+}));
+
+router.post("/esignature/envelopes", handle((req) => {
+    const data = service.createEnvelope(req, req.body || {});
+    return { ...data, httpStatus: 201 };
+}));
+
+router.get("/esignature/envelopes/:id", handle((req) => {
+    return service.getEnvelope(req, req.params.id);
+}));
+
+router.post("/esignature/envelopes/:id/simulate-sign", handle((req) => {
+    return service.simulateSignature(req, req.params.id);
+}));
+
+router.post("/payments/intents", (req, res) => {
+    try {
+        const data = service.createPaymentIntent(
+            req,
+            req.body || {},
+            req.get("Idempotency-Key")
+        );
+
+        return res.status(data.idempotentReplay ? 200 : 201).json({
+            data,
+            requestId: req.requestId
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.status) ? error.status : 500;
+
+        return res.status(status).json({
+            error: status === 500 ? "Payment intent operation failed." : error.message,
+            requestId: req.requestId
+        });
+    }
+});
+
+router.get("/payments/intents/:id", handle((req) => {
+    return service.getPayment(req, req.params.id);
+}));
+
+router.post("/payments/intents/:id/simulate-success", handle((req) => {
+    return service.simulatePaymentSuccess(req, req.params.id);
+}));
+
+router.post("/notifications", (req, res) => {
+    try {
+        const data = service.createNotification(req, req.body || {});
+
+        return res.status(202).json({
+            data,
+            requestId: req.requestId
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.status) ? error.status : 500;
+
+        return res.status(status).json({
+            error: status === 500 ? "Notification operation failed." : error.message,
+            requestId: req.requestId
+        });
+    }
+});
+
+router.get("/notifications", handle((req) => {
+    return service.listNotifications(req);
+}));
+
+module.exports = router;
+
+==========================================================================================
+SOURCE FILE: .\src\routes\resource-router.js
+==========================================================================================
+const express = require("express");
+const { schemas } = require("../schemas/schemas");
+const store = require("../data/store");
+const {
+  authenticate,
+  canAccessRecord,
+  forbidden
+} = require("../middleware/authorization");
+
+const PUBLIC_READ_RESOURCES = new Set(["properties", "listings"]);
+
+function createResourceRouter(resource) {
+  const router = express.Router();
+  const schema = schemas[resource];
+
+  function requireResourceRead(req, res, next) {
+    if (PUBLIC_READ_RESOURCES.has(resource) && req.method === "GET") {
+      return next();
+    }
+
+    return authenticate(req, res, next);
+  }
+
+  function requireResourceWrite(req, res, next) {
+    return authenticate(req, res, next);
+  }
+
+  router.get("/", requireResourceRead, (req, res) => {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+
+    const filters = {};
+
+    for (const key of ["city", "status", "propertyId", "leaseId", "q"]) {
+      if (typeof req.query[key] === "string") filters[key] = req.query[key];
+    }
+
+    let records = store.list(resource, filters) || [];
+
+    if (req.auth) {
+      if (req.auth.role !== "administrator") {
+        records = records.filter(record =>
+          canAccessRecord(req, resource, "read", record)
+        );
+      } else {
+        records = records.filter(record => {
+          const org = record.organizationId || record.organization_id || record.orgId;
+          return !org || String(org) === String(req.auth.organizationId);
+        });
+      }
+    } else if (!PUBLIC_READ_RESOURCES.has(resource)) {
+      return res.status(401).json({
+        success: false,
+        error: { code: "UNAUTHENTICATED", message: "Authentication is required." },
+        requestId: req.requestId
+      });
+    }
+
+    const total = records.length;
+
+    res.json({
+      success: true,
+      data: records.slice((page - 1) * limit, page * limit),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit)
+      },
+      requestId: req.requestId
+    });
+  });
+
+  router.get("/:id", requireResourceRead, (req, res) => {
+    const record = store.findById(resource, req.params.id);
+
+    if (!record) {
+      return res.status(404).json({
+        success: false,
+        error: { code: "RESOURCE_NOT_FOUND", message: `${resource} record not found.` },
+        requestId: req.requestId
+      });
+    }
+
+    if (req.auth && !canAccessRecord(req, resource, "read", record)) {
+      if (req.auth.role !== "administrator") return forbidden(res, req);
+      const org = record.organizationId || record.organization_id || record.orgId;
+      if (org && String(org) !== String(req.auth.organizationId)) return forbidden(res, req);
+    }
+
+    if (!req.auth && !PUBLIC_READ_RESOURCES.has(resource)) {
+      return res.status(401).json({
+        success: false,
+        error: { code: "UNAUTHENTICATED", message: "Authentication is required." },
+        requestId: req.requestId
+      });
+    }
+
+    res.json({ success: true, data: record, requestId: req.requestId });
+  });
+
+  router.post("/", requireResourceWrite, (req, res) => {
+    const parsed = schema.safeParse(req.body);
+
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Request validation failed.",
+          details: parsed.error.issues.map(issue => ({
+            field: issue.path.join("."),
+            message: issue.message
+          }))
+        },
+        requestId: req.requestId
+      });
+    }
+
+    if (req.auth.role === "prospective_tenant" &&
+        !["inquiries", "visits", "applications"].includes(resource)) {
+      return forbidden(res, req);
+    }
+
+    if (req.auth.role === "active_tenant" &&
+        !["maintenance"].includes(resource)) {
+      return forbidden(res, req);
+    }
+
+    if (req.auth.role === "property_owner" &&
+        !["properties", "units", "listings", "maintenance"].includes(resource)) {
+      return forbidden(res, req);
+    }
+
+    const record = store.create(resource, {
+      ...parsed.data,
+      organizationId: req.auth.organizationId,
+      createdByUserId: req.auth.userId,
+      ...(req.auth.role === "property_owner" && resource === "properties"
+        ? { ownerUserId: req.auth.userId }
+        : {})
+    });
+
+    res.status(201).json({
+      success: true,
+      data: record,
+      requestId: req.requestId
+    });
+  });
+
+  router.patch("/:id", requireResourceWrite, (req, res) => {
+    const existing = store.findById(resource, req.params.id);
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        error: { code: "RESOURCE_NOT_FOUND", message: `${resource} record not found.` },
+        requestId: req.requestId
+      });
+    }
+
+    if (!canAccessRecord(req, resource, "update", existing)) {
+      return forbidden(res, req, "You cannot update this resource.");
+    }
+
+    const parsed = schema.safeParse({
+      ...existing,
+      ...req.body
+    });
+
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Updated record validation failed.",
+          details: parsed.error.issues.map(issue => ({
+            field: issue.path.join("."),
+            message: issue.message
+          }))
+        },
+        requestId: req.requestId
+      });
+    }
+
+    const safeData = {
+      ...parsed.data,
+      organizationId: req.auth.organizationId,
+      createdByUserId: existing.createdByUserId
+    };
+
+    res.json({
+      success: true,
+      data: store.update(resource, req.params.id, safeData),
+      requestId: req.requestId
+    });
+  });
+
+  router.delete("/:id", requireResourceWrite, (req, res) => {
+    const existing = store.findById(resource, req.params.id);
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        error: { code: "RESOURCE_NOT_FOUND", message: `${resource} record not found.` },
+        requestId: req.requestId
+      });
+    }
+
+    if (!canAccessRecord(req, resource, "delete", existing)) {
+      return forbidden(res, req, "You cannot delete this resource.");
+    }
+
+    const record = store.remove(resource, req.params.id);
+
+    res.json({
+      success: true,
+      data: { id: record.id, deleted: true },
+      requestId: req.requestId
+    });
+  });
+
+  return router;
+}
+
+module.exports = { createResourceRouter };
+
+==========================================================================================
+SOURCE FILE: .\src\schemas\schemas.js
+==========================================================================================
+const { z } = require("zod");
+
+const text = z.string().trim().min(1).max(200);
+const positive = z.number().positive();
+const nonnegative = z.number().min(0);
+
+const schemas = {
+  properties: z.object({
+    title: text,
+    propertyType: z.enum(["Apartment", "Villa", "Independent House", "Studio", "Commercial"]),
+    city: text,
+    locality: text,
+    address: text,
+    monthlyRent: positive,
+    bedrooms: nonnegative,
+    bathrooms: nonnegative,
+    areaSqFt: positive,
+    status: z.enum(["Available", "Under Review", "Rented", "Draft"]).default("Available")
+  }),
+
+  units: z.object({
+    propertyId: text,
+    unitNumber: text,
+    bedrooms: nonnegative,
+    bathrooms: nonnegative,
+    monthlyRent: positive,
+    status: z.enum(["Available", "Occupied", "Maintenance"]).default("Available")
+  }),
+
+  listings: z.object({
+    propertyId: text,
+    title: text,
+    description: z.string().min(1).max(5000),
+    monthlyRent: positive,
+    status: z.enum(["Draft", "Published", "Paused", "Closed"]).default("Draft")
+  }),
+
+  inquiries: z.object({
+    propertyId: text,
+    name: text,
+    email: z.string().email(),
+    phone: text,
+    message: z.string().min(1).max(3000),
+    status: z.enum(["New", "Contacted", "Qualified", "Closed"]).default("New")
+  }),
+
+  visits: z.object({
+    propertyId: text,
+    visitorName: text,
+    scheduledAt: z.string().min(10),
+    status: z.enum(["Requested", "Confirmed", "Completed", "Cancelled"]).default("Requested")
+  }),
+
+  applications: z.object({
+    propertyId: text,
+    applicantName: text,
+    email: z.string().email(),
+    monthlyIncome: positive,
+    status: z.enum(["Submitted", "UnderReview", "Approved", "Rejected", "Withdrawn"]).default("Submitted")
+  }),
+
+  leases: z.object({
+    propertyId: text,
+    unitId: text,
+    tenantName: text,
+    startDate: z.string().min(10),
+    endDate: z.string().min(10),
+    monthlyRent: positive,
+    status: z.enum(["Draft", "Pending", "Active", "Expired", "Terminated"]).default("Draft")
+  }),
+
+  rentSchedules: z.object({
+    leaseId: text,
+    dueDate: z.string().min(10),
+    amount: positive,
+    status: z.enum(["Upcoming", "Due", "Paid", "Overdue"]).default("Upcoming")
+  }),
+
+  payments: z.object({
+    leaseId: text,
+    amount: positive,
+    method: z.enum(["UPI", "BankTransfer", "Card", "Cash"]).optional(),
+    reference: z.string().max(200).optional(),
+    status: z.enum(["Pending", "Succeeded", "Failed", "Refunded"]).default("Pending")
+  }),
+
+  maintenance: z.object({
+    propertyId: text,
+    title: text,
+    description: z.string().min(1).max(3000),
+    priority: z.enum(["Low", "Medium", "High", "Urgent"]).default("Medium"),
+    status: z.enum(["Open", "Assigned", "InProgress", "Resolved", "Closed"]).default("Open")
+  })
+};
+
+module.exports = { schemas };
+
+==========================================================================================
+SOURCE FILE: .\src\data\store.js
+==========================================================================================
+const { randomUUID } = require("node:crypto");
+
+const resourceNames = [
+  "properties",
+  "units",
+  "listings",
+  "inquiries",
+  "visits",
+  "applications",
+  "leases",
+  "rentSchedules",
+  "payments",
+  "maintenance"
+];
+
+const collections = Object.fromEntries(
+  resourceNames.map(name => [name, []])
+);
+
+const timestamp = () => new Date().toISOString();
+
+collections.properties.push(
+  {
+    id: "PS-1001",
+    title: "Premium 3 BHK Apartment",
+    propertyType: "Apartment",
+    city: "Indore",
+    locality: "Vijay Nagar",
+    address: "Synthetic Address 101, Indore",
+    monthlyRent: 25000,
+    bedrooms: 3,
+    bathrooms: 2,
+    areaSqFt: 1450,
+    status: "Available",
+    createdAt: timestamp(),
+    updatedAt: timestamp()
+  },
+  {
+    id: "PS-1002",
+    title: "Modern Family Villa",
+    propertyType: "Villa",
+    city: "Indore",
+    locality: "Scheme 140",
+    address: "Synthetic Address 102, Indore",
+    monthlyRent: 42000,
+    bedrooms: 4,
+    bathrooms: 3,
+    areaSqFt: 2200,
+    status: "Available",
+    createdAt: timestamp(),
+    updatedAt: timestamp()
+  },
+  {
+    id: "PS-1003",
+    title: "Compact City Studio",
+    propertyType: "Studio",
+    city: "Bhopal",
+    locality: "MP Nagar",
+    address: "Synthetic Address 103, Bhopal",
+    monthlyRent: 12000,
+    bedrooms: 1,
+    bathrooms: 1,
+    areaSqFt: 550,
+    status: "Available",
+    createdAt: timestamp(),
+    updatedAt: timestamp()
+  }
+);
+
+function getCollection(resource) {
+  return collections[resource] || null;
+}
+
+function list(resource, filters = {}) {
+  const collection = getCollection(resource);
+  if (!collection) return null;
+
+  let result = [...collection];
+
+  for (const [key, value] of Object.entries(filters)) {
+    if (!value) continue;
+
+    if (key === "q") {
+      const query = String(value).toLowerCase();
+
+      result = result.filter(record =>
+        Object.values(record).some(field =>
+          String(field).toLowerCase().includes(query)
+        )
+      );
+    } else {
+      result = result.filter(record =>
+        String(record[key] ?? "").toLowerCase() === String(value).toLowerCase()
+      );
+    }
+  }
+
+  return result;
+}
+
+function findById(resource, id) {
+  const collection = getCollection(resource);
+  return collection?.find(record => record.id === id) || null;
+}
+
+function create(resource, input) {
+  const collection = getCollection(resource);
+  if (!collection) return null;
+
+  const record = {
+    ...input,
+    id: `${resource.slice(0, 3).toUpperCase()}-${randomUUID()}`,
+    createdAt: timestamp(),
+    updatedAt: timestamp()
+  };
+
+  collection.push(record);
+  return record;
+}
+
+function update(resource, id, input) {
+  const collection = getCollection(resource);
+  if (!collection) return null;
+
+  const index = collection.findIndex(record => record.id === id);
+  if (index === -1) return null;
+
+  collection[index] = {
+    ...collection[index],
+    ...input,
+    id,
+    updatedAt: timestamp()
+  };
+
+  return collection[index];
+}
+
+function remove(resource, id) {
+  const collection = getCollection(resource);
+  if (!collection) return null;
+
+  const index = collection.findIndex(record => record.id === id);
+  if (index === -1) return null;
+
+  return collection.splice(index, 1)[0];
+}
+
+function resetForTests() {
+  for (const name of resourceNames) {
+    collections[name].length = 0;
+  }
+
+  collections.properties.push({
+    id: "PS-1001",
+    title: "Test Property",
+    propertyType: "Apartment",
+    city: "Indore",
+    locality: "Vijay Nagar",
+    address: "Synthetic Test Address",
+    monthlyRent: 20000,
+    bedrooms: 2,
+    bathrooms: 2,
+    areaSqFt: 1000,
+    status: "Available",
+    createdAt: timestamp(),
+    updatedAt: timestamp()
+  });
+}
+
+module.exports = {
+  resourceNames,
+  list,
+  findById,
+  create,
+  update,
+  remove,
+  resetForTests
+};
+
+==========================================================================================
+SOURCE FILE: .\src\middleware\authorization.js
+==========================================================================================
+const { verifyAccessToken, ROLES } = require("../auth/auth-service");
+
+function unauthorized(res, req, message = "Authentication is required.") {
+  return res.status(401).json({
+    success: false,
+    error: { code: "UNAUTHENTICATED", message },
+    requestId: req.requestId
+  });
+}
+
+function forbidden(res, req, message = "You are not authorized to perform this action.") {
+  return res.status(403).json({
+    success: false,
+    error: { code: "FORBIDDEN", message },
+    requestId: req.requestId
+  });
+}
+
+function authenticate(req, res, next) {
+  const header = req.headers.authorization || "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+
+  if (!match) return unauthorized(res, req);
+
+  try {
+    const payload = verifyAccessToken(match[1]);
+
+    if (
+      !payload.sub ||
+      !payload.organizationId ||
+      !ROLES.includes(payload.role)
+    ) {
+      return unauthorized(res, req, "Access token claims are invalid.");
+    }
+
+    req.auth = {
+      userId: payload.sub,
+      organizationId: payload.organizationId,
+      role: payload.role,
+      email: payload.email
+    };
+
+    return next();
+  } catch (_) {
+    return unauthorized(res, req, "Access token is invalid or expired.");
+  }
+}
+
+function requireRoles(...roles) {
+  return (req, res, next) => {
+    if (!req.auth) return unauthorized(res, req);
+    if (!roles.includes(req.auth.role)) return forbidden(res, req);
+    return next();
+  };
+}
+
+function canAccessRecord(req, resource, action, record) {
+  if (!req.auth || !record) return false;
+
+  const role = req.auth.role;
+
+  if (!ROLES.includes(role)) return false;
+
+  const organizationId =
+    record.organizationId ||
+    record.organization_id ||
+    record.orgId;
+
+  // Every protected resource must have a verifiable organization.
+  if (!organizationId) return false;
+
+  // Organization boundary is checked BEFORE administrator privileges.
+  if (String(organizationId) !== String(req.auth.organizationId)) {
+    return false;
+  }
+
+  if (role === "administrator") return true;
+
+  if (role === "property_owner") {
+    const ownerId = record.ownerUserId || record.owner_user_id;
+    return Boolean(ownerId && String(ownerId) === String(req.auth.userId));
+  }
+
+  if (role === "prospective_tenant") {
+    const applicantId =
+      record.applicantUserId ||
+      record.applicant_user_id ||
+      record.tenantUserId ||
+      record.tenant_user_id;
+
+    return Boolean(applicantId && String(applicantId) === String(req.auth.userId));
+  }
+
+  if (role === "active_tenant") {
+    const tenantId =
+      record.tenantUserId ||
+      record.tenant_user_id ||
+      record.occupantUserId ||
+      record.occupant_user_id;
+
+    return Boolean(tenantId && String(tenantId) === String(req.auth.userId));
+  }
+
+  // Broker and facility manager currently have organization scope.
+  // Property-specific assignment enforcement is a follow-up repository task.
+  if (role === "broker" || role === "facility_manager") {
+    return true;
+  }
+
+  return false;
+}
+
+module.exports = {
+  authenticate,
+  requireRoles,
+  canAccessRecord,
+  unauthorized,
+  forbidden
+};
+
+==========================================================================================
+SOURCE FILE: .\src\middleware\errors.js
+==========================================================================================
+function notFound(req, res) {
+  res.status(404).json({
+    success: false,
+    error: {
+      code: "ROUTE_NOT_FOUND",
+      message: "Requested API route does not exist."
+    },
+    requestId: req.requestId
+  });
+}
+
+function errorHandler(error, req, res, next) {
+  if (res.headersSent) return next(error);
+
+  const status = Number.isInteger(error.status) ? error.status : 500;
+
+  res.status(status).json({
+    success: false,
+    error: {
+      code: status >= 500 ? "INTERNAL_SERVER_ERROR" : "REQUEST_ERROR",
+      message: status >= 500 ? "Unexpected server error." : error.message
+    },
+    requestId: req.requestId
+  });
+}
+
+module.exports = { notFound, errorHandler };
+
+==========================================================================================
+SOURCE FILE: .\src\middleware\request-context.js
+==========================================================================================
+const { randomUUID } = require("node:crypto");
+
+function requestContext(req, res, next) {
+  const supplied = req.headers["x-request-id"];
+
+  const id =
+    typeof supplied === "string" &&
+    /^[a-zA-Z0-9._-]{1,100}$/.test(supplied)
+      ? supplied
+      : randomUUID();
+
+  req.requestId = id;
+  res.setHeader("X-Request-ID", id);
+
+  next();
+}
+
+module.exports = { requestContext };
+
+==========================================================================================
+SOURCE FILE: .\src\auth\auth-service.js
+==========================================================================================
+const crypto = require("node:crypto");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const pool = require("../db/pool");
+
+const ROLES = Object.freeze([
+  "property_owner",
+  "broker",
+  "prospective_tenant",
+  "active_tenant",
+  "facility_manager",
+  "administrator"
+]);
+
+const ACCESS_TTL = process.env.JWT_ACCESS_TTL || "15m";
+const REFRESH_DAYS = Number(process.env.JWT_REFRESH_DAYS || 7);
+
+function requiredSecret(name) {
+  const value = process.env[name];
+  if (!value || value.length < 32) {
+    throw new Error(`${name} must contain at least 32 characters.`);
+  }
+  return value;
+}
+
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function createAccessToken(user) {
+  return jwt.sign(
+    {
+      sub: user.id,
+      organizationId: user.organization_id,
+      role: user.role,
+      email: user.email
+    },
+    requiredSecret("JWT_ACCESS_SECRET"),
+    {
+      algorithm: "HS256",
+      expiresIn: ACCESS_TTL,
+      issuer: process.env.JWT_ISSUER || "propertiesphere-api",
+      audience: process.env.JWT_AUDIENCE || "propertiesphere-client"
+    }
+  );
+}
+
+function verifyAccessToken(token) {
+  return jwt.verify(token, requiredSecret("JWT_ACCESS_SECRET"), {
+    algorithms: ["HS256"],
+    issuer: process.env.JWT_ISSUER || "propertiesphere-api",
+    audience: process.env.JWT_AUDIENCE || "propertiesphere-client"
+  });
+}
+
+function createRefreshToken() {
+  return crypto.randomBytes(48).toString("base64url");
+}
+
+function refreshExpiry() {
+  const expiry = new Date();
+  expiry.setDate(expiry.getDate() + REFRESH_DAYS);
+  return expiry;
+}
+
+async function audit(client, values) {
+  await client.query(
+    `INSERT INTO authorization_events
+      (organization_id, actor_user_id, event_type, resource_type,
+       resource_id, request_id, ip_address, metadata)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
+    [
+      values.organizationId || null,
+      values.userId || null,
+      values.eventType,
+      values.resourceType || null,
+      values.resourceId || null,
+      values.requestId || null,
+      values.ip || null,
+      JSON.stringify(values.metadata || {})
+    ]
+  );
+}
+
+async function bootstrapOrganization(input, context = {}) {
+  const email = normalizeEmail(input.email);
+  const fullName = String(input.fullName || "").trim();
+  const organizationName = String(input.organizationName || "").trim();
+  const password = String(input.password || "");
+
+  if (!email || !fullName || !organizationName) {
+    throw Object.assign(new Error("Organization, name and email are required."), {
+      status: 400,
+      code: "INVALID_REGISTRATION"
+    });
+  }
+
+  if (password.length < 12) {
+    throw Object.assign(new Error("Password must contain at least 12 characters."), {
+      status: 400,
+      code: "WEAK_PASSWORD"
+    });
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw Object.assign(new Error("A valid email address is required."), {
+      status: 400,
+      code: "INVALID_EMAIL"
+    });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const organization = await client.query(
+      "INSERT INTO organizations(name) VALUES($1) RETURNING id,name",
+      [organizationName]
+    );
+
+    const user = await client.query(
+      `INSERT INTO users(organization_id,email,full_name,role,password_hash)
+       VALUES($1,$2,$3,'administrator',$4)
+       RETURNING id,organization_id,email,full_name,role,created_at`,
+      [organization.rows[0].id, email, fullName, passwordHash]
+    );
+
+    await audit(client, {
+      organizationId: organization.rows[0].id,
+      userId: user.rows[0].id,
+      eventType: "AUTH_ORGANIZATION_BOOTSTRAPPED",
+      requestId: context.requestId,
+      ip: context.ip
+    });
+
+    await client.query("COMMIT");
+    return { organization: organization.rows[0], user: user.rows[0] };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      throw Object.assign(new Error("An account with this email already exists."), {
+        status: 409,
+        code: "ACCOUNT_EXISTS"
+      });
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function login(emailInput, password, context = {}) {
+  const email = normalizeEmail(emailInput);
+  const result = await pool.query(
+    `SELECT id, organization_id, email, full_name, role, password_hash
+     FROM users
+     WHERE email = $1
+     ORDER BY created_at ASC
+     LIMIT 2`,
+    [email]
+  );
+
+  if (result.rows.length !== 1 || !result.rows[0].password_hash) {
+    throw Object.assign(new Error("Invalid email or password."), {
+      status: 401,
+      code: "INVALID_CREDENTIALS"
+    });
+  }
+
+  const user = result.rows[0];
+  const valid = await bcrypt.compare(String(password || ""), user.password_hash);
+
+  if (!valid || !ROLES.includes(user.role)) {
+    throw Object.assign(new Error("Invalid email or password."), {
+      status: 401,
+      code: "INVALID_CREDENTIALS"
+    });
+  }
+
+  const refreshToken = createRefreshToken();
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    await client.query(
+      `INSERT INTO refresh_tokens
+        (user_id, organization_id, token_hash, expires_at, created_ip)
+       VALUES($1,$2,$3,$4,$5)`,
+      [
+        user.id,
+        user.organization_id,
+        hashToken(refreshToken),
+        refreshExpiry(),
+        context.ip || null
+      ]
+    );
+
+    await audit(client, {
+      organizationId: user.organization_id,
+      userId: user.id,
+      eventType: "AUTH_LOGIN_SUCCESS",
+      requestId: context.requestId,
+      ip: context.ip
+    });
+
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  const publicUser = {
+    id: user.id,
+    organizationId: user.organization_id,
+    email: user.email,
+    fullName: user.full_name,
+    role: user.role
+  };
+
+  return {
+    user: publicUser,
+    accessToken: createAccessToken(user),
+    refreshToken
+  };
+}
+
+async function rotateRefreshToken(token, context = {}) {
+  if (!token || typeof token !== "string") {
+    throw Object.assign(new Error("Refresh token is required."), {
+      status: 401,
+      code: "INVALID_REFRESH_TOKEN"
+    });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const found = await client.query(
+      `SELECT rt.id, rt.user_id, rt.organization_id, rt.expires_at,
+              rt.revoked_at, u.email, u.full_name, u.role
+       FROM refresh_tokens rt
+       JOIN users u ON u.id = rt.user_id
+       WHERE rt.token_hash = $1
+       FOR UPDATE OF rt`,
+      [hashToken(token)]
+    );
+
+    if (!found.rowCount) {
+      await client.query("ROLLBACK");
+      throw Object.assign(new Error("Refresh token is invalid."), {
+        status: 401,
+        code: "INVALID_REFRESH_TOKEN"
+      });
+    }
+
+    const old = found.rows[0];
+
+    if (old.revoked_at || new Date(old.expires_at) <= new Date()) {
+      await client.query(
+        `UPDATE refresh_tokens
+         SET revoked_at = COALESCE(revoked_at, NOW())
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [old.user_id]
+      );
+
+      await client.query("COMMIT");
+
+      throw Object.assign(new Error("Refresh token expired or already used. Sessions were revoked."), {
+        status: 401,
+        code: "REFRESH_TOKEN_REUSE"
+      });
+    }
+
+    const nextToken = createRefreshToken();
+
+    const inserted = await client.query(
+      `INSERT INTO refresh_tokens
+        (user_id, organization_id, token_hash, expires_at, created_ip)
+       VALUES($1,$2,$3,$4,$5)
+       RETURNING id`,
+      [
+        old.user_id,
+        old.organization_id,
+        hashToken(nextToken),
+        refreshExpiry(),
+        context.ip || null
+      ]
+    );
+
+    await client.query(
+      `UPDATE refresh_tokens
+       SET revoked_at = NOW(), replaced_by = $2
+       WHERE id = $1`,
+      [old.id, inserted.rows[0].id]
+    );
+
+    await audit(client, {
+      organizationId: old.organization_id,
+      userId: old.user_id,
+      eventType: "AUTH_REFRESH_ROTATED",
+      requestId: context.requestId,
+      ip: context.ip
+    });
+
+    await client.query("COMMIT");
+
+    const user = {
+      id: old.user_id,
+      organization_id: old.organization_id,
+      email: old.email,
+      full_name: old.full_name,
+      role: old.role
+    };
+
+    return {
+      user: {
+        id: user.id,
+        organizationId: user.organization_id,
+        email: user.email,
+        fullName: user.full_name,
+        role: user.role
+      },
+      accessToken: createAccessToken(user),
+      refreshToken: nextToken
+    };
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function logout(token, context = {}) {
+  if (!token) return;
+
+  const result = await pool.query(
+    `UPDATE refresh_tokens
+     SET revoked_at = NOW()
+     WHERE token_hash = $1 AND revoked_at IS NULL
+     RETURNING user_id, organization_id`,
+    [hashToken(token)]
+  );
+
+  if (result.rowCount) {
+    await pool.query(
+      `INSERT INTO authorization_events
+        (organization_id, actor_user_id, event_type, request_id, ip_address)
+       VALUES($1,$2,'AUTH_LOGOUT',$3,$4)`,
+      [
+        result.rows[0].organization_id,
+        result.rows[0].user_id,
+        context.requestId || null,
+        context.ip || null
+      ]
+    );
+  }
+}
+
+module.exports = {
+  ROLES,
+  bootstrapOrganization,
+  login,
+  logout,
+  rotateRefreshToken,
+  verifyAccessToken
+};
